@@ -60,7 +60,12 @@
     overflow: hidden;
     text-overflow: ellipsis;
   }
-  #theme-toggle {
+  .titlebar-actions {
+    display: flex;
+    gap: 6px;
+    flex-shrink: 0;
+  }
+  #theme-toggle, #lang-toggle {
     background: none;
     border: 1px solid var(--border);
     color: var(--text);
@@ -195,7 +200,10 @@
 <header>
   <div class="titlebar">
     <h1 id="page-title">Operation: Wet Pages</h1>
-    <button id="theme-toggle" aria-label="Toggle theme">🌙</button>
+    <div class="titlebar-actions">
+      <button id="lang-toggle" aria-label="Switch language">RU</button>
+      <button id="theme-toggle" aria-label="Toggle theme">🌙</button>
+    </div>
   </div>
   <nav id="tabs"></nav>
 </header>
@@ -203,20 +211,55 @@
   <div id="doc-banner">🐾 DM eyes only — spoilers ahead</div>
   <div id="content"><div id="loading">Loading…</div></div>
 </main>
-<footer>Operation: Wet Pages — reference site</footer>
+<footer id="footer">Operation: Wet Pages — reference site</footer>
 
 <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.min.js"></script>
 <script>
   const docs = [
-    { id: "player-handout", label: "Player Handout", file: "content/player-handout.md" },
-    { id: "takedown-kit", label: "Takedown Kit", file: "content/takedown-kit.md" },
-    { id: "tikk-pc", label: "Tikk (PC)", file: "content/tikk-pc.md" },
-    { id: "recon-head-office", label: "Head Office", file: "content/recon-head-office.md", locked: true },
-    { id: "npc-sheets", label: "NPC Sheets", file: "content/npc-sheets.md", locked: true },
-    { id: "crew-tikk-sheets", label: "Crew & Tikk", file: "content/crew-tikk-sheets.md", locked: true },
-    { id: "dm-document", label: "DM Document", file: "content/dm-document.md", gm: true, locked: true },
+    { id: "player-handout", label: { en: "Player Handout", ru: "Памятка игрокам" } },
+    { id: "takedown-kit", label: { en: "Takedown Kit", ru: "Нейтрализация" } },
+    { id: "tikk-pc", label: { en: "Tikk (PC)", ru: "Тикк (ПИ)" } },
+    { id: "recon-head-office", label: { en: "Head Office", ru: "Головной офис" }, locked: true },
+    { id: "npc-sheets", label: { en: "NPC Sheets", ru: "Листы NPC" }, locked: true },
+    { id: "crew-tikk-sheets", label: { en: "Crew & Tikk", ru: "Команда и Тикк" }, locked: true },
+    { id: "dm-document", label: { en: "DM Document", ru: "Документ мастера" }, gm: true, locked: true },
   ];
+
+  const strings = {
+    en: {
+      banner: "🐾 DM eyes only — spoilers ahead",
+      loading: "Loading…",
+      loadError: "Could not load this page.",
+      gateText: "This page is hidden. Enter the password to view it.",
+      gatePlaceholder: "Password",
+      gateButton: "Unlock",
+      gateError: "Wrong password.",
+      footer: "Operation: Wet Pages — reference site",
+      langButton: "RU",
+      langAria: "Переключить на русский",
+    },
+    ru: {
+      banner: "🐾 Только для мастера — спойлеры",
+      loading: "Загрузка…",
+      loadError: "Не удалось загрузить страницу.",
+      gateText: "Эта страница скрыта. Введите пароль, чтобы её открыть.",
+      gatePlaceholder: "Пароль",
+      gateButton: "Открыть",
+      gateError: "Неверный пароль.",
+      footer: "Операция «Мокрые страницы» — справочный сайт",
+      langButton: "EN",
+      langAria: "Switch to English",
+    },
+  };
+
+  function docFile(doc) {
+    return lang === "ru" ? "content/ru/" + doc.id + ".md" : "content/" + doc.id + ".md";
+  }
+
+  let lang = "en";
+  try { lang = localStorage.getItem("wetpages-lang") === "ru" ? "ru" : "en"; } catch (e) {}
+  function t(key) { return strings[lang][key]; }
 
   const GATE = "vkbv";
   function isUnlocked() {
@@ -256,11 +299,32 @@
 
   docs.forEach((doc) => {
     const btn = document.createElement("button");
-    btn.textContent = doc.label;
     btn.dataset.id = doc.id;
     if (doc.gm) btn.classList.add("gm");
     btn.addEventListener("click", () => loadDoc(doc.id, true));
     tabsEl.appendChild(btn);
+  });
+
+  let currentId = null;
+  const langToggleEl = document.getElementById("lang-toggle");
+
+  function applyLang() {
+    document.documentElement.lang = lang;
+    [...tabsEl.children].forEach((btn) => {
+      btn.textContent = docs.find((d) => d.id === btn.dataset.id).label[lang];
+    });
+    bannerEl.textContent = t("banner");
+    document.getElementById("footer").textContent = t("footer");
+    langToggleEl.textContent = t("langButton");
+    langToggleEl.setAttribute("aria-label", t("langAria"));
+  }
+  applyLang();
+
+  langToggleEl.addEventListener("click", () => {
+    lang = lang === "ru" ? "en" : "ru";
+    try { localStorage.setItem("wetpages-lang", lang); } catch (e) {}
+    applyLang();
+    if (currentId) loadDoc(currentId, false);
   });
 
   function setActiveTab(id) {
@@ -271,9 +335,10 @@
 
   async function loadDoc(id, pushHash) {
     const doc = docs.find((d) => d.id === id) || docs[0];
+    currentId = doc.id;
     setActiveTab(doc.id);
     bannerEl.classList.toggle("show", !!doc.gm);
-    pageTitleEl.textContent = doc.label;
+    pageTitleEl.textContent = doc.label[lang];
     if (pushHash) history.replaceState(null, "", "#" + doc.id);
     try { localStorage.setItem("wetpages-lasttab", doc.id); } catch (e) {}
 
@@ -282,25 +347,29 @@
       return;
     }
 
-    if (cache[doc.id]) {
-      contentEl.innerHTML = cache[doc.id];
+    const cacheKey = lang + ":" + doc.id;
+    if (cache[cacheKey]) {
+      contentEl.innerHTML = cache[cacheKey];
       renderMermaid();
       window.scrollTo(0, 0);
       return;
     }
 
-    contentEl.innerHTML = '<div id="loading">Loading…</div>';
+    const loadLang = lang;
+    contentEl.innerHTML = '<div id="loading">' + t("loading") + '</div>';
     try {
-      const res = await fetch(doc.file);
+      const res = await fetch(docFile(doc));
+      if (!res.ok) throw new Error(res.status);
       const md = await res.text();
       const html = marked.parse(md, { gfm: true, breaks: false });
+      if (currentId !== doc.id || lang !== loadLang) return;
       contentEl.innerHTML = html;
       wrapTables();
       convertMermaidBlocks();
-      cache[doc.id] = contentEl.innerHTML;
+      cache[cacheKey] = contentEl.innerHTML;
       renderMermaid();
     } catch (err) {
-      contentEl.innerHTML = "<p>Could not load this page.</p>";
+      contentEl.innerHTML = "<p>" + t("loadError") + "</p>";
     }
     window.scrollTo(0, 0);
   }
@@ -308,12 +377,12 @@
   function renderGate(doc) {
     contentEl.innerHTML =
       '<div class="gate">' +
-      '<p>This page is hidden. Enter the password to view it.</p>' +
+      '<p>' + t("gateText") + '</p>' +
       '<form id="gate-form">' +
-      '<input id="gate-input" type="password" autocomplete="off" placeholder="Password">' +
-      '<button type="submit">Unlock</button>' +
+      '<input id="gate-input" type="password" autocomplete="off" placeholder="' + t("gatePlaceholder") + '">' +
+      '<button type="submit">' + t("gateButton") + '</button>' +
       '</form>' +
-      '<p id="gate-error" class="gate-error" style="display:none">Wrong password.</p>' +
+      '<p id="gate-error" class="gate-error" style="display:none">' + t("gateError") + '</p>' +
       '</div>';
     const form = document.getElementById("gate-form");
     const input = document.getElementById("gate-input");

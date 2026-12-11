@@ -306,6 +306,7 @@
   });
 
   let currentId = null;
+  let renderedKey = null;
   const langToggleEl = document.getElementById("lang-toggle");
 
   function applyLang() {
@@ -324,7 +325,7 @@
     lang = lang === "ru" ? "en" : "ru";
     try { localStorage.setItem("wetpages-lang", lang); } catch (e) {}
     applyLang();
-    if (currentId) loadDoc(currentId, false);
+    if (currentId) loadDoc(currentId, true);
   });
 
   function setActiveTab(id) {
@@ -333,9 +334,10 @@
     });
   }
 
-  async function loadDoc(id, pushHash) {
+  async function loadDoc(id, pushHash, anchor) {
     const doc = docs.find((d) => d.id === id) || docs[0];
     currentId = doc.id;
+    renderedKey = null;
     setActiveTab(doc.id);
     bannerEl.classList.toggle("show", !!doc.gm);
     pageTitleEl.textContent = doc.label[lang];
@@ -343,15 +345,16 @@
     try { localStorage.setItem("wetpages-lasttab", doc.id); } catch (e) {}
 
     if (doc.locked && !isUnlocked()) {
-      renderGate(doc);
+      renderGate(doc, anchor);
       return;
     }
 
     const cacheKey = lang + ":" + doc.id;
     if (cache[cacheKey]) {
       contentEl.innerHTML = cache[cacheKey];
+      renderedKey = cacheKey;
       renderMermaid();
-      window.scrollTo(0, 0);
+      scrollToAnchor(anchor);
       return;
     }
 
@@ -366,15 +369,64 @@
       contentEl.innerHTML = html;
       wrapTables();
       convertMermaidBlocks();
+      addHeadingIds();
       cache[cacheKey] = contentEl.innerHTML;
+      renderedKey = cacheKey;
       renderMermaid();
     } catch (err) {
       contentEl.innerHTML = "<p>" + t("loadError") + "</p>";
     }
-    window.scrollTo(0, 0);
+    scrollToAnchor(anchor);
   }
 
-  function renderGate(doc) {
+  // GitHub-style heading slugs, so "[Overview](#1-overview)" links resolve.
+  function addHeadingIds() {
+    const seen = {};
+    contentEl.querySelectorAll("h1, h2, h3, h4, h5, h6").forEach((h) => {
+      let slug = h.textContent.trim().toLowerCase()
+        .replace(/[^\p{L}\p{N}\s_-]/gu, "")
+        .replace(/\s/g, "-");
+      if (seen[slug] !== undefined) {
+        seen[slug] += 1;
+        slug = slug + "-" + seen[slug];
+      } else {
+        seen[slug] = 0;
+      }
+      h.id = slug;
+    });
+  }
+
+  function scrollToAnchor(anchor) {
+    const el = anchor && contentEl.querySelector('[id="' + CSS.escape(anchor) + '"]');
+    if (!el) {
+      window.scrollTo(0, 0);
+      return;
+    }
+    const headerHeight = document.querySelector("header").offsetHeight;
+    window.scrollTo(0, el.getBoundingClientRect().top + window.scrollY - headerHeight - 8);
+  }
+
+  // In-page links: scroll instead of switching tabs; push history so Back returns.
+  contentEl.addEventListener("click", (e) => {
+    const link = e.target.closest('a[href^="#"]');
+    if (!link) return;
+    e.preventDefault();
+    let anchor = link.getAttribute("href").slice(1);
+    try { anchor = decodeURIComponent(anchor); } catch (err) {}
+    history.pushState(null, "", "#" + currentId + "/" + anchor);
+    scrollToAnchor(anchor);
+  });
+
+  // Hash format: "#doc-id" or "#doc-id/heading-slug".
+  function parseHash() {
+    let raw = (location.hash || "").slice(1);
+    try { raw = decodeURIComponent(raw); } catch (e) {}
+    const slash = raw.indexOf("/");
+    if (slash < 0) return { id: raw, anchor: null };
+    return { id: raw.slice(0, slash), anchor: raw.slice(slash + 1) };
+  }
+
+  function renderGate(doc, anchor) {
     contentEl.innerHTML =
       '<div class="gate">' +
       '<p>' + t("gateText") + '</p>' +
@@ -392,7 +444,7 @@
       e.preventDefault();
       if (input.value === GATE) {
         setUnlocked();
-        loadDoc(doc.id, false);
+        loadDoc(doc.id, false, anchor);
       } else {
         error.style.display = "block";
         input.value = "";
@@ -427,14 +479,20 @@
     }
   }
 
-  const startId = (location.hash || "").replace("#", "") ||
+  const start = parseHash();
+  const startId = start.id ||
     (function () { try { return localStorage.getItem("wetpages-lasttab"); } catch (e) { return null; } })() ||
     docs[0].id;
-  loadDoc(startId, false);
+  loadDoc(startId, false, start.anchor);
 
   window.addEventListener("hashchange", () => {
-    const id = (location.hash || "").replace("#", "");
-    if (id) loadDoc(id, false);
+    const { id, anchor } = parseHash();
+    if (!id) return;
+    if (id === currentId && renderedKey === lang + ":" + id) {
+      scrollToAnchor(anchor);
+    } else {
+      loadDoc(id, false, anchor);
+    }
   });
 </script>
 </body>
